@@ -9,29 +9,28 @@
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{
- background:#080812;color:#fff;font-family:Arial,sans-serif;
- padding:14px;
+ background:#080812;color:white;font-family:Arial,sans-serif;padding:14px
 }
 .app{
- max-width:480px;margin:auto;padding:20px;
- background:#11111e;border:1px solid #7020b8;
- border-radius:24px;box-shadow:0 0 25px #8500ff30;
+ max-width:480px;margin:auto;padding:20px;background:#11111e;
+ border:1px solid #7020b8;border-radius:24px;
+ box-shadow:0 0 25px #8500ff30
 }
 header{text-align:center;margin-bottom:24px}
 .logo{font-size:45px}
-h1{color:#c084fc;font-size:27px;letter-spacing:2px}
+h1{color:#c084fc;font-size:26px;letter-spacing:2px}
 .subtitle{color:#888;font-size:11px;margin-top:8px}
 .status{text-align:center;margin:20px;color:#ff426a;font-weight:bold}
 button{cursor:pointer;color:white;font-weight:bold;border:none}
-#start{
+.mainbtn{
  width:100%;padding:16px;border-radius:14px;
  background:linear-gradient(90deg,#7200ff,#d000ff);
- font-size:17px;box-shadow:0 0 20px #8500ff40;
+ font-size:17px
 }
-#start.active{background:linear-gradient(90deg,#ff1744,#ff6d00)}
+.active{background:linear-gradient(90deg,#ff1744,#ff6d00)!important}
 .panel{
  background:#191929;border:1px solid #302644;
- border-radius:15px;padding:17px;margin-top:16px;
+ border-radius:15px;padding:17px;margin-top:16px
 }
 h2{font-size:14px;color:#d8a0ff;margin-bottom:18px}
 .control{margin-bottom:20px}
@@ -39,14 +38,21 @@ h2{font-size:14px;color:#d8a0ff;margin-bottom:18px}
 .label{display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px}
 .val{color:#d946ef;font-weight:bold}
 input[type=range]{width:100%;accent-color:#c000ff}
+.meter{height:12px;background:#29293c;border-radius:20px;overflow:hidden}
+#level{height:100%;width:0%;background:linear-gradient(90deg,#00ff9d,#caff00,#ff1744)}
+.recordbtn{
+ width:100%;padding:15px;border-radius:12px;
+ background:#ff1744;font-size:16px
+}
+.savebtn{
+ width:100%;padding:13px;border-radius:12px;
+ background:#292943;font-size:14px;margin-top:10px
+}
 .quick{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .quick button{
  background:#25253a;border:1px solid #494064;
- border-radius:12px;padding:13px;font-size:13px;
+ border-radius:12px;padding:13px;font-size:13px
 }
-.quick button:active{background:#6b21a8}
-.meter{height:12px;background:#29293c;border-radius:20px;overflow:hidden}
-#level{height:100%;width:0%;background:linear-gradient(90deg,#00ff9d,#caff00,#ff1744)}
 .note{font-size:11px;color:#999;text-align:center;line-height:1.7;margin-top:20px}
 </style>
 </head>
@@ -61,7 +67,7 @@ input[type=range]{width:100%;accent-color:#c000ff}
 </header>
 
 <div class="status" id="status">● MIC OFF</div>
-<button id="start">🎤 START MIC</button>
+<button class="mainbtn" id="start">🎤 START MIC</button>
 
 <div class="panel">
 <h2>📊 LIVE INPUT LEVEL</h2>
@@ -120,6 +126,20 @@ input[type=range]{width:100%;accent-color:#c000ff}
 </div>
 
 <div class="panel">
+<h2>🎧 PROCESSED VOICE RECORDING</h2>
+
+<button id="recordBtn" class="recordbtn">
+🔴 START RECORDING
+</button>
+
+<p id="recordStatus" style="text-align:center;margin-top:12px;color:#00ff9d">
+Recording Ready
+</p>
+
+<a id="downloadLink" style="display:none;color:#c084fc;text-align:center;display:block;margin-top:10px"></a>
+</div>
+
+<div class="panel">
 <h2>⚡ QUICK EFFECTS</h2>
 <div class="quick">
 <button id="clear">🎙️ Clear Voice</button>
@@ -132,8 +152,9 @@ input[type=range]{width:100%;accent-color:#c000ff}
 <div class="note">
 KALYUG X MIC PRO<br>
 Allow microphone permission to start.<br>
-Use headphones to prevent audio feedback.<br>
-This website monitors processed audio in the browser.
+Use headphones to prevent feedback.<br>
+Recording captures processed audio from this website.<br>
+Background and screen-lock operation is not guaranteed.
 </div>
 
 </div>
@@ -143,6 +164,8 @@ let ctx=null,stream=null,source=null;
 let master=null,compressor=null,filters=[];
 let delay=null,feedback=null,echoGain=null;
 let convolver=null,reverbGain=null,analyser=null;
+let recordingDestination=null,recordingBus=null;
+let mediaRecorder=null,recordedChunks=[];
 let running=false,meterFrame=null;
 
 const $=id=>document.getElementById(id);
@@ -215,6 +238,12 @@ async function startMic(){
   reverbGain=ctx.createGain();
   reverbGain.gain.value=Number($("reverb").value)/100;
 
+  // Recording route
+  recordingDestination=ctx.createMediaStreamDestination();
+  recordingBus=ctx.createGain();
+  recordingBus.gain.value=1;
+
+  // Mic to equalizer to compressor to master
   let node=source;
   filters.forEach(f=>{
    node.connect(f);
@@ -224,7 +253,7 @@ async function startMic(){
   node.connect(compressor);
   compressor.connect(master);
 
-  // Direct processed voice
+  // Live browser audio
   master.connect(analyser);
   analyser.connect(ctx.destination);
 
@@ -239,6 +268,12 @@ async function startMic(){
   master.connect(convolver);
   convolver.connect(reverbGain);
   reverbGain.connect(ctx.destination);
+
+  // Capture processed voice including effects
+  master.connect(recordingBus);
+  echoGain.connect(recordingBus);
+  reverbGain.connect(recordingBus);
+  recordingBus.connect(recordingDestination);
 
   running=true;
   $("status").textContent="● MIC ON • LIVE";
@@ -258,6 +293,10 @@ async function startMic(){
 function stopMic(){
  running=false;
  cancelAnimationFrame(meterFrame);
+
+ if(mediaRecorder && mediaRecorder.state==="recording"){
+  mediaRecorder.stop();
+ }
 
  if(stream){
   stream.getTracks().forEach(track=>track.stop());
@@ -317,6 +356,69 @@ bindSlider("echo","%",v=>{
 bindSlider("reverb","%",v=>{
  reverbGain.gain.value=v/100;
 });
+
+// Recording
+$("recordBtn").onclick=()=>{
+ if(!running||!recordingDestination){
+  $("recordStatus").textContent="Please START MIC first!";
+  return;
+ }
+
+ if(!window.MediaRecorder){
+  $("recordStatus").textContent="Recording not supported in this browser.";
+  return;
+ }
+
+ if(!mediaRecorder||mediaRecorder.state==="inactive"){
+  recordedChunks=[];
+
+  let options={};
+
+  if(MediaRecorder.isTypeSupported("audio/webm;codecs=opus")){
+   options.mimeType="audio/webm;codecs=opus";
+  }
+
+  mediaRecorder=new MediaRecorder(recordingDestination.stream,options);
+
+  mediaRecorder.ondataavailable=e=>{
+   if(e.data.size>0)recordedChunks.push(e.data);
+  };
+
+  mediaRecorder.onstop=()=>{
+   const blob=new Blob(recordedChunks,{
+    type:mediaRecorder.mimeType||"audio/webm"
+   });
+
+   const url=URL.createObjectURL(blob);
+   const a=document.createElement("a");
+   a.href=url;
+   a.download="KALYUG-X-MIC-RECORDING.webm";
+   document.body.appendChild(a);
+   a.click();
+   a.remove();
+
+   $("recordStatus").textContent="Recording downloaded!";
+   $("recordBtn").textContent="🔴 START RECORDING";
+   $("recordBtn").classList.remove("active");
+
+   const link=$("downloadLink");
+   link.href=url;
+   link.download="KALYUG-X-MIC-RECORDING.webm";
+   link.textContent="⬇️ Download Recording Again";
+   link.style.display="block";
+  };
+
+  mediaRecorder.start();
+
+  $("recordBtn").textContent="⏹ STOP RECORDING";
+  $("recordBtn").classList.add("active");
+  $("recordStatus").textContent="Recording processed voice...";
+
+ }else if(mediaRecorder.state==="recording"){
+  mediaRecorder.stop();
+  $("recordStatus").textContent="Preparing recording...";
+ }
+};
 
 $("clear").onclick=()=>{
  $("volume").value=100;
