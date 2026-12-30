@@ -1,0 +1,372 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KALYUG X MIC PRO</title>
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+ background:#080812;color:#fff;font-family:Arial,sans-serif;
+ padding:14px;
+}
+.app{
+ max-width:480px;margin:auto;padding:20px;
+ background:#11111e;border:1px solid #7020b8;
+ border-radius:24px;box-shadow:0 0 25px #8500ff30;
+}
+header{text-align:center;margin-bottom:24px}
+.logo{font-size:45px}
+h1{color:#c084fc;font-size:27px;letter-spacing:2px}
+.subtitle{color:#888;font-size:11px;margin-top:8px}
+.status{text-align:center;margin:20px;color:#ff426a;font-weight:bold}
+button{cursor:pointer;color:white;font-weight:bold;border:none}
+#start{
+ width:100%;padding:16px;border-radius:14px;
+ background:linear-gradient(90deg,#7200ff,#d000ff);
+ font-size:17px;box-shadow:0 0 20px #8500ff40;
+}
+#start.active{background:linear-gradient(90deg,#ff1744,#ff6d00)}
+.panel{
+ background:#191929;border:1px solid #302644;
+ border-radius:15px;padding:17px;margin-top:16px;
+}
+h2{font-size:14px;color:#d8a0ff;margin-bottom:18px}
+.control{margin-bottom:20px}
+.control:last-child{margin-bottom:0}
+.label{display:flex;justify-content:space-between;font-size:13px;margin-bottom:10px}
+.val{color:#d946ef;font-weight:bold}
+input[type=range]{width:100%;accent-color:#c000ff}
+.quick{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.quick button{
+ background:#25253a;border:1px solid #494064;
+ border-radius:12px;padding:13px;font-size:13px;
+}
+.quick button:active{background:#6b21a8}
+.meter{height:12px;background:#29293c;border-radius:20px;overflow:hidden}
+#level{height:100%;width:0%;background:linear-gradient(90deg,#00ff9d,#caff00,#ff1744)}
+.note{font-size:11px;color:#999;text-align:center;line-height:1.7;margin-top:20px}
+</style>
+</head>
+
+<body>
+<div class="app">
+
+<header>
+<div class="logo">🎙️</div>
+<h1>KALYUG X MIC PRO</h1>
+<div class="subtitle">VIRTUAL VOICE STUDIO • LIVE AUDIO FX</div>
+</header>
+
+<div class="status" id="status">● MIC OFF</div>
+<button id="start">🎤 START MIC</button>
+
+<div class="panel">
+<h2>📊 LIVE INPUT LEVEL</h2>
+<div class="meter"><div id="level"></div></div>
+</div>
+
+<div class="panel">
+<h2>🔊 MASTER AUDIO</h2>
+<div class="control">
+<div class="label"><span>Voice Volume</span><span class="val" id="volumeVal">100%</span></div>
+<input id="volume" type="range" min="0" max="150" value="100">
+</div>
+</div>
+
+<div class="panel">
+<h2>🎚️ 5 BAND EQUALIZER</h2>
+
+<div class="control">
+<div class="label"><span>SUB BASS • 60 Hz</span><span class="val" id="eq0Val">0 dB</span></div>
+<input id="eq0" type="range" min="-12" max="12" value="0">
+</div>
+
+<div class="control">
+<div class="label"><span>BASS • 250 Hz</span><span class="val" id="eq1Val">0 dB</span></div>
+<input id="eq1" type="range" min="-12" max="12" value="0">
+</div>
+
+<div class="control">
+<div class="label"><span>MID • 1000 Hz</span><span class="val" id="eq2Val">0 dB</span></div>
+<input id="eq2" type="range" min="-12" max="12" value="0">
+</div>
+
+<div class="control">
+<div class="label"><span>HIGH MID • 4000 Hz</span><span class="val" id="eq3Val">0 dB</span></div>
+<input id="eq3" type="range" min="-12" max="12" value="0">
+</div>
+
+<div class="control">
+<div class="label"><span>TREBLE • 10000 Hz</span><span class="val" id="eq4Val">0 dB</span></div>
+<input id="eq4" type="range" min="-12" max="12" value="0">
+</div>
+</div>
+
+<div class="panel">
+<h2>🌌 VOICE EFFECTS</h2>
+
+<div class="control">
+<div class="label"><span>Echo</span><span class="val" id="echoVal">0%</span></div>
+<input id="echo" type="range" min="0" max="60" value="0">
+</div>
+
+<div class="control">
+<div class="label"><span>Reverb</span><span class="val" id="reverbVal">0%</span></div>
+<input id="reverb" type="range" min="0" max="60" value="0">
+</div>
+</div>
+
+<div class="panel">
+<h2>⚡ QUICK EFFECTS</h2>
+<div class="quick">
+<button id="clear">🎙️ Clear Voice</button>
+<button id="hall">🌌 Hall Reverb</button>
+<button id="echoPreset">🔁 Echo Voice</button>
+<button id="bassPreset">🔊 Bass Voice</button>
+</div>
+</div>
+
+<div class="note">
+KALYUG X MIC PRO<br>
+Allow microphone permission to start.<br>
+Use headphones to prevent audio feedback.<br>
+This website monitors processed audio in the browser.
+</div>
+
+</div>
+
+<script>
+let ctx=null,stream=null,source=null;
+let master=null,compressor=null,filters=[];
+let delay=null,feedback=null,echoGain=null;
+let convolver=null,reverbGain=null,analyser=null;
+let running=false,meterFrame=null;
+
+const $=id=>document.getElementById(id);
+
+function createReverbBuffer(){
+ const length=ctx.sampleRate*2.5;
+ const buffer=ctx.createBuffer(2,length,ctx.sampleRate);
+
+ for(let c=0;c<2;c++){
+  const data=buffer.getChannelData(c);
+  for(let i=0;i<length;i++){
+   data[i]=(Math.random()*2-1)*Math.pow(1-i/length,3);
+  }
+ }
+ return buffer;
+}
+
+async function startMic(){
+ try{
+  ctx=new(window.AudioContext||window.webkitAudioContext)();
+  await ctx.resume();
+
+  stream=await navigator.mediaDevices.getUserMedia({
+   audio:{
+    echoCancellation:false,
+    noiseSuppression:false,
+    autoGainControl:false
+   }
+  });
+
+  source=ctx.createMediaStreamSource(stream);
+
+  const frequencies=[60,250,1000,4000,10000];
+  const types=["lowshelf","peaking","peaking","peaking","highshelf"];
+
+  filters=frequencies.map((freq,i)=>{
+   const f=ctx.createBiquadFilter();
+   f.type=types[i];
+   f.frequency.value=freq;
+   f.Q.value=1;
+   f.gain.value=Number($("eq"+i).value);
+   return f;
+  });
+
+  compressor=ctx.createDynamicsCompressor();
+  compressor.threshold.value=-18;
+  compressor.knee.value=20;
+  compressor.ratio.value=3;
+  compressor.attack.value=0.01;
+  compressor.release.value=0.25;
+
+  master=ctx.createGain();
+  master.gain.value=Number($("volume").value)/100;
+
+  analyser=ctx.createAnalyser();
+  analyser.fftSize=256;
+
+  delay=ctx.createDelay(2);
+  delay.delayTime.value=0.35;
+
+  feedback=ctx.createGain();
+  feedback.gain.value=Math.min(Number($("echo").value)/200,0.3);
+
+  echoGain=ctx.createGain();
+  echoGain.gain.value=Number($("echo").value)/100;
+
+  convolver=ctx.createConvolver();
+  convolver.buffer=createReverbBuffer();
+
+  reverbGain=ctx.createGain();
+  reverbGain.gain.value=Number($("reverb").value)/100;
+
+  let node=source;
+  filters.forEach(f=>{
+   node.connect(f);
+   node=f;
+  });
+
+  node.connect(compressor);
+  compressor.connect(master);
+
+  // Direct processed voice
+  master.connect(analyser);
+  analyser.connect(ctx.destination);
+
+  // Echo path
+  master.connect(delay);
+  delay.connect(feedback);
+  feedback.connect(delay);
+  delay.connect(echoGain);
+  echoGain.connect(ctx.destination);
+
+  // Reverb path
+  master.connect(convolver);
+  convolver.connect(reverbGain);
+  reverbGain.connect(ctx.destination);
+
+  running=true;
+  $("status").textContent="● MIC ON • LIVE";
+  $("status").style.color="#00ff9d";
+  $("start").textContent="⏹ STOP MIC";
+  $("start").classList.add("active");
+
+  meter();
+
+ }catch(e){
+  $("status").textContent="MIC ERROR: "+e.message;
+  $("status").style.color="#ff426a";
+  stopMic();
+ }
+}
+
+function stopMic(){
+ running=false;
+ cancelAnimationFrame(meterFrame);
+
+ if(stream){
+  stream.getTracks().forEach(track=>track.stop());
+  stream=null;
+ }
+
+ if(ctx){
+  ctx.close();
+  ctx=null;
+ }
+
+ $("level").style.width="0%";
+ $("status").textContent="● MIC OFF";
+ $("status").style.color="#ff426a";
+ $("start").textContent="🎤 START MIC";
+ $("start").classList.remove("active");
+}
+
+function meter(){
+ if(!running||!analyser)return;
+
+ const data=new Uint8Array(analyser.frequencyBinCount);
+ analyser.getByteTimeDomainData(data);
+
+ let sum=0;
+ for(let i=0;i<data.length;i++){
+  const v=(data[i]-128)/128;
+  sum+=v*v;
+ }
+
+ const rms=Math.sqrt(sum/data.length);
+ $("level").style.width=Math.min(100,rms*300)+"%";
+ meterFrame=requestAnimationFrame(meter);
+}
+
+$("start").onclick=()=>running?stopMic():startMic();
+
+function bindSlider(id,unit,callback){
+ $(id).addEventListener("input",()=>{
+  const value=Number($(id).value);
+  $(id+"Val").textContent=value+unit;
+  if(running)callback(value);
+ });
+}
+
+bindSlider("volume","%",v=>master.gain.value=v/100);
+
+["eq0","eq1","eq2","eq3","eq4"].forEach((id,i)=>{
+ bindSlider(id," dB",v=>filters[i].gain.value=v);
+});
+
+bindSlider("echo","%",v=>{
+ echoGain.gain.value=v/100;
+ feedback.gain.value=Math.min(v/200,0.3);
+});
+
+bindSlider("reverb","%",v=>{
+ reverbGain.gain.value=v/100;
+});
+
+$("clear").onclick=()=>{
+ $("volume").value=100;
+ $("echo").value=0;
+ $("reverb").value=0;
+
+ ["eq0","eq1","eq2","eq3","eq4"].forEach(id=>{
+  $(id).value=0;
+  $(id+"Val").textContent="0 dB";
+ });
+
+ $("volumeVal").textContent="100%";
+ $("echoVal").textContent="0%";
+ $("reverbVal").textContent="0%";
+
+ if(running){
+  master.gain.value=1;
+  echoGain.gain.value=0;
+  reverbGain.gain.value=0;
+  feedback.gain.value=0;
+  filters.forEach(f=>f.gain.value=0);
+ }
+};
+
+$("hall").onclick=()=>{
+ $("reverb").value=40;
+ $("reverbVal").textContent="40%";
+ if(running)reverbGain.gain.value=0.4;
+};
+
+$("echoPreset").onclick=()=>{
+ $("echo").value=35;
+ $("echoVal").textContent="35%";
+ if(running){
+  echoGain.gain.value=0.35;
+  feedback.gain.value=0.175;
+ }
+};
+
+$("bassPreset").onclick=()=>{
+ $("eq0").value=6;
+ $("eq1").value=5;
+ $("eq0Val").textContent="6 dB";
+ $("eq1Val").textContent="5 dB";
+ if(running){
+  filters[0].gain.value=6;
+  filters[1].gain.value=5;
+ }
+};
+</script>
+
+</body>
+</html>
